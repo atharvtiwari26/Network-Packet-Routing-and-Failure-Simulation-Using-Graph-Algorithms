@@ -1,6 +1,8 @@
 #ifndef GRAPH_H
 #define GRAPH_H
+
 #include <vector>
+
 using namespace std;
 
 struct Edge {
@@ -9,15 +11,21 @@ struct Edge {
 };
 
 class Graph {
+
 public:
-    int V;
-    vector<vector<Edge>> adj;
 
-    Graph(int V);
+    int n;
 
-    void addEdge(int u,int v,int w);
-    void removeEdge(int u,int v);
-    void printGraph();
+    vector<vector<Edge>> graph;
+    vector<vector<Edge>> originalGraph;
+
+    Graph();
+
+    void createGraph(int nodes);
+
+    bool addEdge(int u, int v, int w);
+
+    void removeEdge(int u, int v);
 };
 
 #endif

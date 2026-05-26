@@ -1,0 +1,511 @@
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Network Simulator</title>
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<style>
+body {
+    margin: 0;
+    font-family: Arial;
+    background: #0f172a;
+    color: #e2e8f0;
+}
+
+.header {
+    background: #020617;
+    padding: 15px;
+    font-size: 20px;
+    border-bottom: 1px solid #1e293b;
+}
+
+.container {
+    display: flex;
+    height: calc(100vh - 50px);
+}
+
+/* SIDEBAR */
+.sidebar {
+    width: 280px;
+    background: #020617;
+    padding: 20px;
+    border-right: 1px solid #1e293b;
+}
+
+.sidebar h3 {
+    color: #38bdf8;
+}
+
+input {
+    width: 100%;
+    padding: 8px;
+    margin-bottom: 10px;
+    background: #1e293b;
+    border: none;
+    color: white;
+}
+
+button {
+    width: 100%;
+    padding: 10px;
+    margin-bottom: 10px;
+    background: #38bdf8;
+    border: none;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+button:hover {
+    background: #0ea5e9;
+}
+
+/* MAIN */
+.main {
+    flex: 1;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* OUTPUT */
+.output {
+    background: black;
+    color: #00ff00;
+    height: 200px;
+    padding: 10px;
+    overflow-y: auto;
+    font-family: monospace;
+}
+
+/* COMMAND BAR */
+.command-bar {
+    display: flex;
+    margin-top: 10px;
+}
+
+.command-bar input {
+    flex: 1;
+}
+
+.command-bar button {
+    width: 120px;
+}
+#graphCanvas {
+    width: 100%;
+    height: 420px;
+    background: #0b1220;
+    border: 1px solid #1e293b;
+    margin-bottom: 15px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">
+    Network Simulator Dashboard
+</div>
+
+<div class="container">
+
+<!-- SIDEBAR -->
+<div class="sidebar">
+
+<h3>Create Graph</h3>
+<input id="nodes" placeholder="Nodes">
+<button onclick="sendCommand('create ' + val('nodes'))">Create</button>
+
+<h3>Add Edge</h3>
+<input id="u" placeholder="u">
+<input id="v" placeholder="v">
+<input id="w" placeholder="weight">
+<button onclick="addEdge()">Add Edge</button>
+
+<h3>Routing</h3>
+<input id="src" placeholder="source">
+<input id="dest" placeholder="destination">
+<button onclick="sendCommand('route ' + val('src') + ' ' + val('dest'))">Run</button>
+
+<h3>Failure</h3>
+<input id="fu" placeholder="fail u">
+<input id="fv" placeholder="fail v">
+<button onclick="failEdge()">Fail Link</button>
+<input id="fn" placeholder="fail node">
+<button onclick="failNode()">Fail Node</button>
+<input id="rn" placeholder="restore node">
+<button onclick="restoreNode()">Restore Node</button>
+
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+    <!-- 🔥 GRAPH AREA -->
+    <div id="graphCanvas"></div>
+
+    <!-- RESULT PANEL -->
+    <div id="resultBox" style="margin-bottom:15px; color:white;">
+        <h3 style="color:#38bdf8;">Routing Result</h3>
+        <div>Cost: <span id="cost">-</span></div>
+        <div>Path: <span id="path">-</span></div>
+    </div>
+
+    <button onclick="clearOutput()">Clear Output</button>
+
+    <div class="output" id="output"></div>
+
+    <div class="command-bar">
+        <input id="cmd" placeholder="Enter command...">
+        <button onclick="manualCommand()">Run</button>
+    </div>
+
+</div>
+
+</div>
+
+</div>
+
+<script>
+
+let graphData = {
+    nodes: [],
+    edges: []
+};
+
+function val(id) {
+    return document.getElementById(id).value;
+}
+
+function log(text) {
+    text = text.replace(/net>/g, "");
+    text = text.replace(/✔/g, "");
+    text = text.replace(/✖/g, "");
+    let out = document.getElementById("output");
+    out.innerHTML += text + "<br>";
+    out.scrollTop = out.scrollHeight;
+}
+
+// temporary (no backend yet)
+async function sendCommand(cmd) {
+    log("> " + cmd);
+
+    try {
+        const res = await fetch("http://127.0.0.1:5000/run", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ command: cmd })
+        });
+
+        const data = await res.json();
+
+        console.log("BACKEND DATA:", data); // 👈 DEBUG
+
+        const output = data.output;
+        if (cmd.startsWith("create")) {
+    let n = parseInt(val("nodes"));
+
+    graphData.nodes = [];
+    graphData.edges = [];
+
+    for (let i = 0; i < n; i++) {
+        graphData.nodes.push({ id: i, active: true });
+    }
+      document.getElementById("cost").innerText = "-";
+    document.getElementById("path").innerText = "-";
+
+    renderGraph();
+}
+// 🔴 PASTE ADD BLOCK HERE
+if (cmd.startsWith("add") && !output.includes("[ERROR]")) {
+
+    let p = cmd.split(" ");
+
+    graphData.edges.push({
+        u: parseInt(p[1]),
+        v: parseInt(p[2]),
+        w: parseInt(p[3]),
+        highlight: false,
+        failed: false
+    });
+
+    renderGraph();
+}
+// 🔴 PASTE FAIL BLOCK HERE
+if (cmd.startsWith("fail ") || cmd === "fail") {
+    
+    let u = parseInt(val("fu"));
+    let v = parseInt(val("fv"));
+
+    graphData.edges = graphData.edges.filter(
+        e => !(e.u === u && e.v === v) && !(e.u === v && e.v === u)
+    );
+
+    renderGraph();
+}
+if (cmd.startsWith("failnode")) {
+    let n = parseInt(cmd.split(" ")[1]);
+
+    if (!graphData.nodes[n]) {
+        log("[ERROR] Invalid node");
+        return;
+    }
+
+    // mark node as failed
+    graphData.nodes[n].active = false;
+
+    // remove its edges
+   graphData.edges.forEach(e => {
+    if (e.u === n || e.v === n) {
+        e.failed = true;
+    }
+});
+
+    renderGraph();
+}
+if (cmd.startsWith("restorenode")) {
+
+    let n = parseInt(cmd.split(" ")[1]);
+
+    if (graphData.nodes[n]) {
+        graphData.nodes[n].active = true;
+    }
+
+    graphData.edges.forEach(e => {
+        if (e.u === n || e.v === n) {
+            e.failed = false;
+        }
+    });
+
+    renderGraph();
+}
+        // show raw output
+        const lines = output.split("\n");
+        for (let line of lines) {
+            if (line.trim() !== "") {
+                log(line);
+            }
+        }
+
+        // extract cost
+        let costMatch = output.match(/Cost:\s*(-?\d+)/);
+if (costMatch) {
+    document.getElementById("cost").innerText = costMatch[1];
+}
+
+let pathMatch = output.match(/Path:\s*([0-9\s]+)/);
+if (pathMatch) {
+    let path = pathMatch[1].trim().split(/\s+/).map(Number);
+
+    document.getElementById("path").innerText = path.join(" ");
+
+    graphData.edges.forEach(e => e.highlight = false);
+
+    for (let i = 0; i < path.length - 1; i++) {
+        graphData.edges.forEach(e => {
+            if (
+                (e.u === path[i] && e.v === path[i+1]) ||
+                (e.u === path[i+1] && e.v === path[i])
+            ) {
+                e.highlight = true;
+            }
+        });
+    }
+
+    renderGraph();
+}
+else {
+    document.getElementById("cost").innerText = "∞";
+    document.getElementById("path").innerText = "No Path";
+
+    graphData.edges.forEach(e => e.highlight = false);
+    renderGraph();
+}
+
+    } catch (err) {
+        log("[ERROR] Cannot connect to backend");
+        console.error(err);
+    }
+}
+
+function manualCommand() {
+    let cmd = val("cmd");
+    log(cmd);
+}
+function failNode() {
+    console.log("failNode clicked");
+    let n = val("fn");
+
+    if (!n) {
+        log("[ERROR] Enter node");
+        return;
+    }
+
+    sendCommand("failnode " + n);
+}
+function restoreNode() {
+    let n = val("rn");
+
+    if (!n) {
+        log("[ERROR] Enter node");
+        return;
+    }
+
+    sendCommand("restorenode " + n);
+}
+function failEdge() {
+    let u = val("fu");
+    let v = val("fv");
+
+    if (!u || !v) {
+        log("[ERROR] Enter both nodes");
+        return;
+    }
+
+    sendCommand("fail " + u + " " + v);
+}
+function clearOutput() {
+    document.getElementById("output").innerHTML = "";
+}
+function addEdge() {
+    let u = val("u");
+    let v = val("v");
+    let w = val("w");
+    if (u === v) {
+    log("[ERROR] Self-loop not allowed");
+    return;
+}
+    if (!u || !v || !w) {
+        log("[ERROR] Fill all edge fields");
+        return;
+    }
+
+    sendCommand("add " + u + " " + v + " " + w);
+}
+
+/*function drawGraph() {
+    const canvas = document.getElementById("graphCanvas");
+    const ctx = canvas.getContext("2d");
+
+    ctx.font = "12px Arial";
+
+    canvas.width = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    let n = graphData.nodes.length;
+    if (n === 0) return;
+
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const radius = Math.min(canvas.width, canvas.height) / 2 - 60;
+
+    // position nodes in circle
+    graphData.nodes.forEach((node, i) => {
+        let angle = (2 * Math.PI * i) / n;
+        node.x = centerX + radius * Math.cos(angle);
+        node.y = centerY + radius * Math.sin(angle);
+    });*/
+    let network;
+
+function renderGraph() {
+    const container = document.getElementById("graphCanvas");
+
+    const nodes = new vis.DataSet(
+        graphData.nodes.map(n => ({
+            id: n.id,
+            label: String(n.id),
+            color: n.active === false ? "#ef4444" : "#0ea5e9"
+        }))
+    );
+
+    const edges = new vis.DataSet(
+        graphData.edges.map(e => ({
+            from: e.u,
+            to: e.v,
+            label: String(e.w),
+            color: e.failed
+    ? "#ef4444"
+    : e.highlight
+    ? "#22c55e"
+    : "#64748b"
+        }))
+    );
+
+    const data = { nodes, edges };
+
+    const options = {
+        physics: {
+            enabled: true
+        },
+        edges: {
+            font: { align: "middle" }
+        }
+    };
+
+    network = new vis.Network(container, data, options);
+}
+
+    // draw edges
+    graphData.edges.forEach(e => {
+        let u = graphData.nodes[e.u];
+        let v = graphData.nodes[e.v];
+
+        ctx.strokeStyle = e.highlight ? "#ff4d4d" : "#64748b";
+ctx.lineWidth = e.highlight ? 4 : 2;
+        ctx.beginPath();
+        ctx.moveTo(u.x, u.y);
+        ctx.lineTo(v.x, v.y);
+        ctx.globalAlpha = e.highlight ? 1 : 0.6;
+ctx.stroke();
+ctx.globalAlpha = 1;
+
+        // weight text
+        ctx.fillStyle = "#facc15";
+ctx.font = "bold 12px Arial";
+        ctx.fillText(e.w, (u.x + v.x)/2, (u.y + v.y)/2);
+    });
+
+    // draw nodes
+   graphData.nodes.forEach(node => {
+    let isInPath = graphData.edges.some(e =>
+        e.highlight && (e.u === node.id || e.v === node.id)
+    );
+
+    ctx.fillStyle = !node.active
+    ? "#ef4444"
+    : (isInPath ? "#16a34a" : "#0ea5e9");
+
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, 15, 0, 2 * Math.PI);
+    ctx.fill();
+
+    ctx.fillStyle = "black";
+    ctx.fillText(node.id, node.x - 4, node.y + 4);
+});
+document.getElementById("graphCanvas").addEventListener("mousemove", function(e) {
+    const rect = this.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    for (let node of graphData.nodes) {
+        let dx = node.x - x;
+        let dy = node.y - y;
+
+        if (Math.sqrt(dx*dx + dy*dy) < 15) {
+            this.title = "Node " + node.id;
+            return;
+        }
+    }
+
+    this.title = "";
+});
+
+
+</script>
+
+</body>
+</html>
